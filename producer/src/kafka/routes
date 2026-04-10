@@ -1,0 +1,5 @@
+cd C:\Users\user\Desktop\kafka-ai-monitor\producer
+type nul > src\kafka\client.js
+type nul > src\kafka\producer.service.js
+type nul > src\controllers\error.controller.js
+type nul > src\routes\index.js

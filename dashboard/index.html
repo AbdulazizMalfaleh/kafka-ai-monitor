@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ErrorLens — AI Debug Monitor</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Syne:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#050810;--bg2:#0b0f1a;--bg3:#111827;--border:rgba(255,255,255,0.07);--text:#e2e8f0;--muted:#64748b;--accent:#38bdf8;--high:#f87171;--medium:#fb923c;--low:#4ade80}
+body{background:var(--bg);color:var(--text);font-family:'Syne',sans-serif;min-height:100vh}
+header{display:flex;align-items:center;gap:12px;padding:16px 24px;background:var(--bg2);border-bottom:1px solid var(--border)}
+.logo{font-size:20px;font-weight:800}.logo span{color:var(--accent)}
+.live{font-family:'JetBrains Mono',monospace;font-size:10px;padding:3px 8px;border-radius:20px;border:1px solid var(--low);color:var(--low);animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.4}}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:20px 24px}
+.stat{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:16px 20px}
+.stat-label{font-size:11px;font-weight:700;letter-spacing:0.8px;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.stat-value{font-family:'JetBrains Mono',monospace;font-size:32px;font-weight:700}
+.t-accent{color:var(--accent)}.t-high{color:var(--high)}.t-medium{color:var(--medium)}.t-low{color:var(--low)}
+.toolbar{display:flex;gap:8px;padding:0 24px 16px;flex-wrap:wrap}
+.filter-btn{font-family:'JetBrains Mono',monospace;font-size:11px;padding:5px 14px;border-radius:20px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer;transition:all .15s}
+.filter-btn.active,.filter-btn:hover{background:var(--bg3);color:var(--text);border-color:rgba(255,255,255,0.2)}
+.list{display:flex;flex-direction:column;gap:8px;padding:0 24px 24px}
+.card{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:16px 20px;display:grid;grid-template-columns:auto 1fr auto;gap:12px;cursor:pointer;transition:border-color .2s}
+.card:hover{border-color:rgba(255,255,255,0.15)}
+.card.high{border-left:3px solid var(--high)}
+.card.medium{border-left:3px solid var(--medium)}
+.card.low{border-left:3px solid var(--low)}
+.sev{font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:700;letter-spacing:1px;text-transform:uppercase;padding:3px 8px;border-radius:20px;border:1px solid}
+.sev.high{color:var(--high);border-color:var(--high);background:rgba(248,113,113,0.08)}
+.sev.medium{color:var(--medium);border-color:var(--medium);background:rgba(251,146,60,0.08)}
+.sev.low{color:var(--low);border-color:var(--low);background:rgba(74,222,128,0.08)}
+.sev.pending{color:var(--muted);border-color:var(--muted);background:transparent}
+.service{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--accent);margin-bottom:4px}
+.message{font-size:14px;font-weight:700;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ai-text{font-size:12px;color:var(--muted);line-height:1.5}
+.ai-text strong{color:rgba(255,255,255,0.6)}
+.time{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--muted);white-space:nowrap}
+.empty{text-align:center;padding:80px;color:var(--muted)}
+.empty-icon{font-size:48px;margin-bottom:16px;opacity:0.3}
+.progress{height:2px;background:var(--border);margin:0 24px 16px;border-radius:1px;overflow:hidden}
+.progress-bar{height:100%;background:var(--accent);transition:width 1s linear}
+@keyframes slideIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
+.card{animation:slideIn .3s ease both}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Error<span>Lens</span></div>
+  <span class="live">● LIVE</span>
+  <span style="margin-left:auto;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted)">auto-refresh every 5s</span>
+</header>
+
+<div class="stats">
+  <div class="stat"><div class="stat-label">Total</div><div class="stat-value t-accent" id="s-total">0</div></div>
+  <div class="stat"><div class="stat-label">High</div><div class="stat-value t-high" id="s-high">0</div></div>
+  <div class="stat"><div class="stat-label">Medium</div><div class="stat-value t-medium" id="s-medium">0</div></div>
+  <div class="stat"><div class="stat-label">Low</div><div class="stat-value t-low" id="s-low">0</div></div>
+</div>
+
+<div class="progress"><div class="progress-bar" id="progress" style="width:100%"></div></div>
+
+<div class="toolbar">
+  <button class="filter-btn active" onclick="setFilter('all',this)">ALL</button>
+  <button class="filter-btn" onclick="setFilter('high',this)">HIGH</button>
+  <button class="filter-btn" onclick="setFilter('medium',this)">MEDIUM</button>
+  <button class="filter-btn" onclick="setFilter('low',this)">LOW</button>
+</div>
+
+<div class="list" id="list"></div>
+
+<script>
+const API = "http://localhost:3002";
+let allErrors = [];
+let filter = "all";
+let progress = 100;
+
+function timeAgo(d) {
+  const s = Math.floor((Date.now() - new Date(d)) / 1000);
+  if (s < 60) return s + "s ago";
+  if (s < 3600) return Math.floor(s/60) + "m ago";
+  return Math.floor(s/3600) + "h ago";
+}
+
+function setFilter(f, btn) {
+  filter = f;
+  document.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  render();
+}
+
+function render() {
+  const list = document.getElementById("list");
+  const visible = allErrors.filter(e => filter === "all" || e.severity === filter);
+
+  document.getElementById("s-total").textContent  = allErrors.length;
+  document.getElementById("s-high").textContent   = allErrors.filter(e=>e.severity==="high").length;
+  document.getElementById("s-medium").textContent = allErrors.filter(e=>e.severity==="medium").length;
+  document.getElementById("s-low").textContent    = allErrors.filter(e=>e.severity==="low").length;
+
+  if (visible.length === 0) {
+    list.innerHTML = `<div class="empty"><div class="empty-icon">🔭</div><div>No errors found</div></div>`;
+    return;
+  }
+
+  list.innerHTML = visible.map((e, i) => `
+    <div class="card ${e.severity||''}" style="animation-delay:${i*30}ms">
+      <div><span class="sev ${e.severity||'pending'}">${(e.severity||'pending').toUpperCase()}</span></div>
+      <div>
+        <div class="service">▸ ${e.service}</div>
+        <div class="message" title="${e.message}">${e.message}</div>
+        ${e.root_cause ? `<div class="ai-text"><strong>Root cause:</strong> ${e.root_cause}</div>` : ""}
+        ${e.suggested_fix ? `<div class="ai-text"><strong>Fix:</strong> ${e.suggested_fix}</div>` : ""}
+      </div>
+      <div class="time">${timeAgo(e.occurred_at)}</div>
+    </div>
+  `).join("");
+}
+
+async function fetchErrors() {
+  try {
+    const res = await fetch(`${API}/api/errors`);
+    const json = await res.json();
+    allErrors = json.data || [];
+    render();
+  } catch(e) {
+    console.error("API error:", e);
+  }
+}
+
+// Progress bar
+setInterval(() => {
+  progress = Math.max(0, progress - 2);
+  document.getElementById("progress").style.width = progress + "%";
+}, 100);
+
+// Auto refresh
+setInterval(() => {
+  fetchErrors();
+  progress = 100;
+}, 5000);
+
+fetchErrors();
+</script>
+</body>
+</html>
